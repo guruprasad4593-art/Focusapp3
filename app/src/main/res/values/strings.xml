@@ -1,3 +1,3 @@
 <resources>
-    <string name="service_desc">Focus session ke dauran aapke chune hue apps ko block karta hai. Ye sirf foreground app ka naam dekhta hai.</string>
+    <string name="service_desc">Focus session me chune hue apps ko band karta hai, aur Instagram/YouTube me sirf ye dekhta hai ki Reels ya Shorts wali screen khuli hai ya nahi.</string>
 </resources>

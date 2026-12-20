@@ -1,16 +1,10 @@
 package com.example.focusapp
 
-import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -22,57 +16,14 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 
-private val BG = Color.parseColor("#0B1220")
-private val CARD = Color.parseColor("#131C2E")
-private val TEAL = Color.parseColor("#2DD4BF")
-private val DARK_TEXT = Color.parseColor("#06241F")
-private val MUTED = Color.parseColor("#94A3B8")
-private val TRACK = Color.parseColor("#1E293B")
-private val DANGER = Color.parseColor("#F87171")
-
-class CircleTimerView(ctx: Context) : View(ctx) {
-    private var progress = 0f
-    private var centerText = "25:00"
-    private var subText = ""
-    private val d = resources.displayMetrics.density
-
-    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = 14 * d; color = TRACK
-    }
-    private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = 14 * d; color = TEAL; strokeCap = Paint.Cap.ROUND
-    }
-    private val bigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE; textAlign = Paint.Align.CENTER; textSize = 56 * d
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    }
-    private val smallPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = MUTED; textAlign = Paint.Align.CENTER; textSize = 16 * d
-    }
-
-    fun update(p: Float, big: String, small: String) {
-        progress = p; centerText = big; subText = small
-        invalidate()
-    }
-
-    override fun onDraw(c: Canvas) {
-        val pad = 14 * d
-        val rect = RectF(pad, pad, width - pad, height - pad)
-        c.drawArc(rect, 0f, 360f, false, trackPaint)
-        if (progress > 0f) c.drawArc(rect, -90f, 360f * progress, false, arcPaint)
-        c.drawText(centerText, width / 2f, height / 2f + 18 * d, bigPaint)
-        c.drawText(subText, width / 2f, height / 2f + 50 * d, smallPaint)
-    }
-}
-
-class MainActivity : Activity() {
+class MainActivity : BaseActivity() {
 
     private lateinit var prefs: SharedPreferences
     private val handler = Handler(Looper.getMainLooper())
-    private val dp by lazy { resources.displayMetrics.density }
 
     private lateinit var ring: CircleTimerView
     private lateinit var startBtn: Button
@@ -82,6 +33,9 @@ class MainActivity : Activity() {
     private lateinit var accStatus: TextView
     private lateinit var accBtn: Button
     private lateinit var statsText: TextView
+    private lateinit var chart: BarChartView
+    private lateinit var chartInfo: TextView
+    private lateinit var shortsSwitch: Switch
     private val presetBtns = mutableListOf<Button>()
     private val presets = listOf(15, 25, 45, 60)
     private var selectedMin = 25
@@ -91,39 +45,6 @@ class MainActivity : Activity() {
             refresh()
             handler.postDelayed(this, 1000)
         }
-    }
-
-    private fun px(v: Int) = (v * dp).toInt()
-
-    private fun rounded(color: Int, r: Int = 16) = GradientDrawable().apply {
-        setColor(color); cornerRadius = r * dp
-    }
-
-    private fun lp(top: Int = 0) = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-    ).apply { topMargin = px(top) }
-
-    private fun label(s: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
-        text = s; textSize = size; setTextColor(color)
-        if (bold) typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    }
-
-    private fun card() = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        background = rounded(CARD, 20)
-        setPadding(px(18), px(16), px(18), px(16))
-    }
-
-    private fun styledButton(s: String, bg: Int, fg: Int, onClick: () -> Unit) = Button(this).apply {
-        text = s; isAllCaps = false; textSize = 16f; setTextColor(fg)
-        background = rounded(bg); stateListAnimator = null
-        minimumHeight = px(52)
-        setOnClickListener { onClick() }
-    }
-
-    private fun toggle(b: Button, on: Boolean) {
-        b.isEnabled = on
-        b.alpha = if (on) 1f else 0.4f
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -170,14 +91,40 @@ class MainActivity : Activity() {
         stopBtn = styledButton("Emergency stop", Color.parseColor("#2A1517"), DANGER) { emergencyStop() }
         root.addView(stopBtn, lp(10))
 
+        // Reels / Shorts card
+        val shortsCard = card()
+        val shortsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        shortsRow.addView(
+            label("Reels / Shorts block", 16f, Color.WHITE, true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        shortsSwitch = Switch(this).apply {
+            isChecked = prefs.getBoolean("blockShorts", true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("blockShorts", checked).apply()
+            }
+        }
+        shortsRow.addView(shortsSwitch)
+        shortsCard.addView(shortsRow, lp())
+        shortsCard.addView(
+            label("Session ke dauran Instagram Reels aur YouTube Shorts apne aap band ho jayenge", 13f, MUTED),
+            lp(4)
+        )
+        root.addView(shortsCard, lp(24))
+
+        // Apps card
         val appsCard = card()
         appsInfo = label("", 16f, Color.WHITE, true)
         appsCard.addView(appsInfo, lp())
-        appsCard.addView(label("Session ke dauran ye apps khulte hi band ho jayenge", 13f, MUTED), lp(4))
+        appsCard.addView(label("Ye apps session me khulte hi band ho jayenge", 13f, MUTED), lp(4))
         appsBtn = styledButton("Apps chunein", TRACK, Color.WHITE) { pickApps() }
         appsCard.addView(appsBtn, lp(12))
-        root.addView(appsCard, lp(24))
+        root.addView(appsCard, lp(12))
 
+        // Permission card
         val accCard = card()
         accStatus = label("", 16f, Color.WHITE, true)
         accCard.addView(accStatus, lp())
@@ -187,8 +134,31 @@ class MainActivity : Activity() {
         accCard.addView(accBtn, lp(12))
         root.addView(accCard, lp(12))
 
+        // Weekly chart card
+        val chartCard = card()
+        chartCard.addView(label("Pichhle 7 din (minute)", 13f, MUTED), lp())
+        chart = BarChartView(this)
+        chartCard.addView(chart, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, px(170)
+        ).apply { topMargin = px(8) })
+        chartInfo = label("", 16f, Color.WHITE, true)
+        chartCard.addView(chartInfo, lp(8))
+        root.addView(chartCard, lp(12))
+
+        // AI planner card
+        val aiCard = card()
+        aiCard.addView(label("AI Study Planner", 16f, Color.WHITE, true), lp())
+        aiCard.addView(label("Exam ke hisaab se study plan aur notes se quiz banwayein", 13f, MUTED), lp(4))
+        aiCard.addView(
+            styledButton("AI kholein", TEAL, DARK_TEXT) {
+                startActivity(Intent(this, PlannerActivity::class.java))
+            }, lp(12)
+        )
+        root.addView(aiCard, lp(12))
+
+        // Totals card
         val statsCard = card()
-        statsCard.addView(label("Aapki progress", 13f, MUTED), lp())
+        statsCard.addView(label("Kul progress", 13f, MUTED), lp())
         statsText = label("", 18f, Color.WHITE, true)
         statsCard.addView(statsText, lp(4))
         root.addView(statsCard, lp(12))
@@ -206,7 +176,7 @@ class MainActivity : Activity() {
         handler.removeCallbacks(ticker)
     }
 
-    private fun sessionActive() = prefs.getLong("endTime", 0L) > System.currentTimeMillis()
+    private fun sessionActive(): Boolean = prefs.getLong("endTime", 0L) > System.currentTimeMillis()
 
     private fun isServiceOn(): Boolean {
         val enabled = Settings.Secure.getString(
@@ -215,7 +185,7 @@ class MainActivity : Activity() {
         return enabled.contains(packageName)
     }
 
-    private fun blockedCount() = (prefs.getStringSet("blocked", emptySet()) ?: emptySet()).size
+    private fun blockedCount(): Int = (prefs.getStringSet("blocked", emptySet()) ?: emptySet()).size
 
     private fun refresh() {
         val end = prefs.getLong("endTime", 0L)
@@ -228,11 +198,13 @@ class MainActivity : Activity() {
             ring.update(left.toFloat() / total, "%02d:%02d".format(s / 60, s % 60), "Focus chalu hai")
         } else {
             if (end > 0) {
+                val mins = (total / 60000).toInt()
                 prefs.edit()
                     .putLong("endTime", 0L)
                     .putInt("sessions", prefs.getInt("sessions", 0) + 1)
-                    .putInt("totalMin", prefs.getInt("totalMin", 0) + (total / 60000).toInt())
+                    .putInt("totalMin", prefs.getInt("totalMin", 0) + mins)
                     .apply()
+                Stats.addMinutes(prefs, mins)
                 Toast.makeText(this, "Session poora hua! Shabash", Toast.LENGTH_LONG).show()
             }
             ring.update(0f, "%02d:00".format(selectedMin), "Taiyaar")
@@ -241,6 +213,7 @@ class MainActivity : Activity() {
         toggle(startBtn, !active)
         toggle(stopBtn, active)
         toggle(appsBtn, !active)
+        shortsSwitch.isEnabled = !active
         presetBtns.forEachIndexed { i, b ->
             val sel = presets[i] == selectedMin
             b.background = rounded(if (sel) TEAL else CARD)
@@ -255,6 +228,10 @@ class MainActivity : Activity() {
         accStatus.setTextColor(if (accOn) TEAL else DANGER)
         accBtn.visibility = if (accOn) View.GONE else View.VISIBLE
 
+        val (vals, labs) = Stats.lastDays(prefs)
+        chart.setData(vals, labs)
+        chartInfo.text = "Aaj: ${vals.last()} min  \u2022  Streak: ${Stats.streak(prefs)} din"
+
         statsText.text = "${prefs.getInt("sessions", 0)} sessions  \u2022  ${prefs.getInt("totalMin", 0)} min focus"
     }
 
@@ -263,8 +240,9 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Pehle Permission dein (Accessibility ON karein)", Toast.LENGTH_LONG).show()
             return
         }
-        if (blockedCount() == 0) {
-            Toast.makeText(this, "Pehle block karne wale apps chunein", Toast.LENGTH_LONG).show()
+        val shortsOn = prefs.getBoolean("blockShorts", true)
+        if (blockedCount() == 0 && !shortsOn) {
+            Toast.makeText(this, "Apps chunein ya Reels/Shorts block ON rakhein", Toast.LENGTH_LONG).show()
             return
         }
         val total = selectedMin * 60_000L
