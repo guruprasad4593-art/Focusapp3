@@ -16,7 +16,7 @@ class BlockerService : AccessibilityService() {
         val blocked = prefs.getStringSet("blocked", emptySet()) ?: emptySet()
         if (pkg in blocked) {
             performGlobalAction(GLOBAL_ACTION_HOME)
-            Toast.makeText(this, "Focus chalu hai! Padhai karo \uD83D\uDCDA", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Focus chalu hai! Padhai karo", Toast.LENGTH_SHORT).show()
         }
     }
 

@@ -5,29 +5,86 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.text.InputType
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+
+private val BG = Color.parseColor("#0B1220")
+private val CARD = Color.parseColor("#131C2E")
+private val TEAL = Color.parseColor("#2DD4BF")
+private val DARK_TEXT = Color.parseColor("#06241F")
+private val MUTED = Color.parseColor("#94A3B8")
+private val TRACK = Color.parseColor("#1E293B")
+private val DANGER = Color.parseColor("#F87171")
+
+class CircleTimerView(ctx: Context) : View(ctx) {
+    private var progress = 0f
+    private var centerText = "25:00"
+    private var subText = ""
+    private val d = resources.displayMetrics.density
+
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 14 * d; color = TRACK
+    }
+    private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 14 * d; color = TEAL; strokeCap = Paint.Cap.ROUND
+    }
+    private val bigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE; textAlign = Paint.Align.CENTER; textSize = 56 * d
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    private val smallPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = MUTED; textAlign = Paint.Align.CENTER; textSize = 16 * d
+    }
+
+    fun update(p: Float, big: String, small: String) {
+        progress = p; centerText = big; subText = small
+        invalidate()
+    }
+
+    override fun onDraw(c: Canvas) {
+        val pad = 14 * d
+        val rect = RectF(pad, pad, width - pad, height - pad)
+        c.drawArc(rect, 0f, 360f, false, trackPaint)
+        if (progress > 0f) c.drawArc(rect, -90f, 360f * progress, false, arcPaint)
+        c.drawText(centerText, width / 2f, height / 2f + 18 * d, bigPaint)
+        c.drawText(subText, width / 2f, height / 2f + 50 * d, smallPaint)
+    }
+}
 
 class MainActivity : Activity() {
 
     private lateinit var prefs: SharedPreferences
     private val handler = Handler(Looper.getMainLooper())
-    private lateinit var timerText: TextView
-    private lateinit var infoText: TextView
-    private lateinit var minutesInput: EditText
+    private val dp by lazy { resources.displayMetrics.density }
+
+    private lateinit var ring: CircleTimerView
     private lateinit var startBtn: Button
     private lateinit var stopBtn: Button
     private lateinit var appsBtn: Button
+    private lateinit var appsInfo: TextView
+    private lateinit var accStatus: TextView
+    private lateinit var accBtn: Button
+    private lateinit var statsText: TextView
+    private val presetBtns = mutableListOf<Button>()
+    private val presets = listOf(15, 25, 45, 60)
+    private var selectedMin = 25
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -36,48 +93,107 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun px(v: Int) = (v * dp).toInt()
+
+    private fun rounded(color: Int, r: Int = 16) = GradientDrawable().apply {
+        setColor(color); cornerRadius = r * dp
+    }
+
+    private fun lp(top: Int = 0) = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    ).apply { topMargin = px(top) }
+
+    private fun label(s: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+        text = s; textSize = size; setTextColor(color)
+        if (bold) typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+
+    private fun card() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = rounded(CARD, 20)
+        setPadding(px(18), px(16), px(18), px(16))
+    }
+
+    private fun styledButton(s: String, bg: Int, fg: Int, onClick: () -> Unit) = Button(this).apply {
+        text = s; isAllCaps = false; textSize = 16f; setTextColor(fg)
+        background = rounded(bg); stateListAnimator = null
+        minimumHeight = px(52)
+        setOnClickListener { onClick() }
+    }
+
+    private fun toggle(b: Button, on: Boolean) {
+        b.isEnabled = on
+        b.alpha = if (on) 1f else 0.4f
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = BG
+        window.navigationBarColor = BG
         prefs = getSharedPreferences("focus", Context.MODE_PRIVATE)
+        selectedMin = prefs.getInt("lastMin", 25)
 
+        val scroll = ScrollView(this).apply { setBackgroundColor(BG); isFillViewport = true }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(48, 96, 48, 48)
+            setPadding(px(20), px(48), px(20), px(32))
         }
-        val wide = ViewGroup.LayoutParams.MATCH_PARENT
-        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+        scroll.addView(root)
 
-        timerText = TextView(this).apply { textSize = 64f; gravity = Gravity.CENTER }
-        root.addView(timerText, LinearLayout.LayoutParams(wide, wrap))
+        root.addView(label("Dhyan", 30f, Color.WHITE, true), lp())
+        root.addView(label("Padhai par dhyan, baaki sab baad me", 14f, MUTED), lp(2))
 
-        minutesInput = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setText("25")
-            hint = "Kitne minute?"
-            gravity = Gravity.CENTER
+        ring = CircleTimerView(this)
+        root.addView(ring, LinearLayout.LayoutParams(px(260), px(260)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL; topMargin = px(24)
+        })
+
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        presets.forEach { m ->
+            val b = styledButton("$m min", CARD, Color.WHITE) {
+                if (!sessionActive()) {
+                    selectedMin = m
+                    prefs.edit().putInt("lastMin", m).apply()
+                    refresh()
+                }
+            }
+            presetBtns.add(b)
+            row.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = px(4); marginEnd = px(4)
+            })
         }
-        root.addView(minutesInput, LinearLayout.LayoutParams(wide, wrap))
+        root.addView(row, lp(20))
 
-        appsBtn = Button(this).apply { setOnClickListener { pickApps() } }
-        root.addView(appsBtn, LinearLayout.LayoutParams(wide, wrap))
+        startBtn = styledButton("Focus shuru karein", TEAL, DARK_TEXT) { startSession() }
+        root.addView(startBtn, lp(16))
 
-        startBtn = Button(this).apply { text = "Focus Start"; setOnClickListener { startSession() } }
-        root.addView(startBtn, LinearLayout.LayoutParams(wide, wrap))
+        stopBtn = styledButton("Emergency stop", Color.parseColor("#2A1517"), DANGER) { emergencyStop() }
+        root.addView(stopBtn, lp(10))
 
-        stopBtn = Button(this).apply { text = "Emergency Stop"; setOnClickListener { emergencyStop() } }
-        root.addView(stopBtn, LinearLayout.LayoutParams(wide, wrap))
+        val appsCard = card()
+        appsInfo = label("", 16f, Color.WHITE, true)
+        appsCard.addView(appsInfo, lp())
+        appsCard.addView(label("Session ke dauran ye apps khulte hi band ho jayenge", 13f, MUTED), lp(4))
+        appsBtn = styledButton("Apps chunein", TRACK, Color.WHITE) { pickApps() }
+        appsCard.addView(appsBtn, lp(12))
+        root.addView(appsCard, lp(24))
 
-        val accBtn = Button(this).apply {
-            text = "Accessibility Settings kholein"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        val accCard = card()
+        accStatus = label("", 16f, Color.WHITE, true)
+        accCard.addView(accStatus, lp())
+        accBtn = styledButton("Permission dein", TRACK, Color.WHITE) {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
-        root.addView(accBtn, LinearLayout.LayoutParams(wide, wrap))
+        accCard.addView(accBtn, lp(12))
+        root.addView(accCard, lp(12))
 
-        infoText = TextView(this).apply { textSize = 16f; gravity = Gravity.CENTER; setPadding(0, 32, 0, 0) }
-        root.addView(infoText, LinearLayout.LayoutParams(wide, wrap))
+        val statsCard = card()
+        statsCard.addView(label("Aapki progress", 13f, MUTED), lp())
+        statsText = label("", 18f, Color.WHITE, true)
+        statsCard.addView(statsText, lp(4))
+        root.addView(statsCard, lp(12))
 
-        setContentView(root)
+        setContentView(scroll)
     }
 
     override fun onResume() {
@@ -90,6 +206,8 @@ class MainActivity : Activity() {
         handler.removeCallbacks(ticker)
     }
 
+    private fun sessionActive() = prefs.getLong("endTime", 0L) > System.currentTimeMillis()
+
     private fun isServiceOn(): Boolean {
         val enabled = Settings.Secure.getString(
             contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
@@ -97,39 +215,63 @@ class MainActivity : Activity() {
         return enabled.contains(packageName)
     }
 
+    private fun blockedCount() = (prefs.getStringSet("blocked", emptySet()) ?: emptySet()).size
+
     private fun refresh() {
         val end = prefs.getLong("endTime", 0L)
+        val total = prefs.getLong("totalMs", 1L)
         val left = end - System.currentTimeMillis()
-        val blockedCount = (prefs.getStringSet("blocked", emptySet()) ?: emptySet()).size
-        if (left > 0) {
+        val active = left > 0
+
+        if (active) {
             val s = left / 1000
-            timerText.text = "%02d:%02d".format(s / 60, s % 60)
-            startBtn.isEnabled = false
-            stopBtn.isEnabled = true
-            appsBtn.isEnabled = false
+            ring.update(left.toFloat() / total, "%02d:%02d".format(s / 60, s % 60), "Focus chalu hai")
         } else {
             if (end > 0) {
-                prefs.edit().putLong("endTime", 0L)
-                    .putInt("sessions", prefs.getInt("sessions", 0) + 1).apply()
+                prefs.edit()
+                    .putLong("endTime", 0L)
+                    .putInt("sessions", prefs.getInt("sessions", 0) + 1)
+                    .putInt("totalMin", prefs.getInt("totalMin", 0) + (total / 60000).toInt())
+                    .apply()
+                Toast.makeText(this, "Session poora hua! Shabash", Toast.LENGTH_LONG).show()
             }
-            timerText.text = "00:00"
-            startBtn.isEnabled = true
-            stopBtn.isEnabled = false
-            appsBtn.isEnabled = true
+            ring.update(0f, "%02d:00".format(selectedMin), "Taiyaar")
         }
-        appsBtn.text = "Block karne wale apps chunein ($blockedCount)"
-        infoText.text = "Total sessions: ${prefs.getInt("sessions", 0)}\n" +
-            "Accessibility: " + if (isServiceOn()) "ON" else "OFF (pehle ON karein)"
+
+        toggle(startBtn, !active)
+        toggle(stopBtn, active)
+        toggle(appsBtn, !active)
+        presetBtns.forEachIndexed { i, b ->
+            val sel = presets[i] == selectedMin
+            b.background = rounded(if (sel) TEAL else CARD)
+            b.setTextColor(if (sel) DARK_TEXT else Color.WHITE)
+            b.alpha = if (active) 0.5f else 1f
+        }
+
+        appsInfo.text = "Blocked apps: ${blockedCount()}"
+
+        val accOn = isServiceOn()
+        accStatus.text = if (accOn) "Blocker ON" else "Blocker OFF - permission dein"
+        accStatus.setTextColor(if (accOn) TEAL else DANGER)
+        accBtn.visibility = if (accOn) View.GONE else View.VISIBLE
+
+        statsText.text = "${prefs.getInt("sessions", 0)} sessions  \u2022  ${prefs.getInt("totalMin", 0)} min focus"
     }
 
     private fun startSession() {
-        val min = minutesInput.text.toString().toIntOrNull() ?: 25
-        if (min < 1) return
         if (!isServiceOn()) {
-            Toast.makeText(this, "Pehle Accessibility me Focus App ON karein", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Pehle Permission dein (Accessibility ON karein)", Toast.LENGTH_LONG).show()
             return
         }
-        prefs.edit().putLong("endTime", System.currentTimeMillis() + min * 60_000L).apply()
+        if (blockedCount() == 0) {
+            Toast.makeText(this, "Pehle block karne wale apps chunein", Toast.LENGTH_LONG).show()
+            return
+        }
+        val total = selectedMin * 60_000L
+        prefs.edit()
+            .putLong("endTime", System.currentTimeMillis() + total)
+            .putLong("totalMs", total)
+            .apply()
         refresh()
     }
 

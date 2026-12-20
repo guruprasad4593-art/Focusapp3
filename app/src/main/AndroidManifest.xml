@@ -9,8 +9,9 @@
     </queries>
 
     <application
-        android:label="Focus App"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:icon="@mipmap/ic_launcher"
+        android:label="Dhyan"
+        android:theme="@android:style/Theme.Material.NoActionBar">
 
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
@@ -22,7 +23,7 @@
         <service
             android:name=".BlockerService"
             android:exported="true"
-            android:label="Focus App Blocker"
+            android:label="Dhyan Blocker"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
